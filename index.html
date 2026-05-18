@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IconForge - Cross-Platform Icon Generator</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        brand: { 50:'#fffbeb',100:'#fef3c7',200:'#fde68a',300:'#fcd34d',400:'#fbbf24',500:'#f59e0b',600:'#d97706',700:'#b45309',800:'#92400e',900:'#78350f' },
+        surface: { 800:'#1e1e2e',850:'#181825',900:'#11111b',950:'#0a0a12' }
+      }
+    }
+  }
+}
+</script>
+<style>
+  * { box-sizing: border-box; }
+  body { background: #0a0a12; }
+  ::-webkit-scrollbar { width:6px; height:6px; }
+  ::-webkit-scrollbar-track { background:#11111b; }
+  ::-webkit-scrollbar-thumb { background:#333; border-radius:3px; }
+  .drop-active { border-color:#f59e0b!important; background:rgba(245,158,11,0.08)!important; }
+  .size-card { transition: transform .15s, box-shadow .15s; }
+  .size-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  .checker-bg {
+    background-image: linear-gradient(45deg,#222 25%,transparent 25%),linear-gradient(-45deg,#222 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#222 75%),linear-gradient(-45deg,transparent 75%,#222 75%);
+    background-size:12px 12px; background-position:0 0,0 6px,6px -6px,-6px 0;
+  }
+  .snippet-box { font-family:'Courier New',monospace; font-size:13px; line-height:1.6; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+  .fade-in { animation: fadeIn .3s ease-out; }
+</style>
+</head>
+<body class="min-h-screen text-gray-200">
+
+<!-- Top Bar -->
+<header class="bg-surface-900 border-b border-gray-800 px-6 py-3 flex items-center justify-between sticky top-0 z-50">
+  <div class="flex items-center gap-3">
+    <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-brand-400 to-brand-600 flex items-center justify-center">
+      <svg class="w-5 h-5 text-surface-900" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+    </div>
+    <h1 class="text-xl font-bold text-brand-400 tracking-tight">IconForge</h1>
+    <span class="text-xs text-gray-500 hidden sm:inline">Cross-Platform Icon Generator</span>
+  </div>
+  <button onclick="resetAll()" class="text-xs text-gray-500 hover:text-brand-400 transition">Reset All</button>
+</header>
+
+<!-- Main Layout -->
+<main class="flex flex-col lg:flex-row min-h-[calc(100vh-56px)]">
+
+  <!-- Left Panel: Upload + Settings -->
+  <aside class="w-full lg:w-72 xl:w-80 bg-surface-900 border-r border-gray-800 p-5 flex flex-col gap-5 overflow-y-auto shrink-0">
+
+    <!-- Upload Area -->
+    <section>
+      <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Source Image</h2>
+      <div id="dropZone" class="border-2 border-dashed border-gray-700 rounded-xl p-6 text-center cursor-pointer hover:border-brand-500 transition-colors"
+           onclick="document.getElementById('fileInput').click()">
+        <input type="file" id="fileInput" accept="image/png,image/jpeg,image/svg+xml" class="hidden" onchange="handleFile(this.files[0])">
+        <svg class="w-10 h-10 mx-auto text-gray-600 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+        <p class="text-sm text-gray-500">Drop image here or <span class="text-brand-400">browse</span></p>
+        <p class="text-xs text-gray-600 mt-1">PNG, JPG, SVG</p>
+      </div>
+      <div id="sourceInfo" class="hidden mt-3 p-3 bg-surface-850 rounded-lg">
+        <div class="flex items-center gap-3">
+          <canvas id="sourceThumb" class="w-10 h-10 rounded checker-bg"></canvas>
+          <div>
+            <p id="sourceName" class="text-xs text-gray-300 truncate max-w-[160px]"></p>
+            <p id="sourceDims" class="text-xs text-gray-500"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section>
+      <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Settings</h2>
+      <div class="space-y-4">
+        <!-- Padding -->
+        <div>
+          <label class="flex items-center justify-between text-xs text-gray-400 mb-1">
+            <span>Padding</span><span id="paddingVal" class="text-brand-400">0%</span>
+          </label>
+          <input type="range" id="padding" min="0" max="40" value="0" class="w-full accent-brand-500" oninput="onSettingChange()">
+        </div>
+        <!-- Background Color -->
+        <div>
+          <label class="text-xs text-gray-400 mb-1 block">Background</label>
+          <div class="flex gap-2 items-center">
+            <input type="color" id="bgColor" value="#000000" class="w-8 h-8 rounded cursor-pointer bg-transparent border border-gray-700" onchange="onSettingChange()">
+            <label class="flex items-center gap-2 text-xs text-gray-400">
+              <input type="checkbox" id="bgTransparent" checked onchange="onSettingChange()"> Transparent
+            </label>
+          </div>
+        </div>
+        <!-- Border Radius -->
+        <div>
+          <label class="flex items-center justify-between text-xs text-gray-400 mb-1">
+            <span>Border Radius</span><span id="radiusVal" class="text-brand-400">0%</span>
+          </label>
+          <input type="range" id="borderRadius" min="0" max="50" value="0" class="w-full accent-brand-500" oninput="onSettingChange()">
+        </div>
+        <!-- Custom Size -->
+        <div>
+          <label class="text-xs text-gray-400 mb-1 block">Custom Size</label>
+          <div class="flex gap-2">
+            <input type="number" id="customW" placeholder="W" min="1" max="2048" class="w-20 bg-surface-850 border border-gray-700 rounded px-2 py-1 text-xs text-gray-200 focus:border-brand-500 focus:outline-none">
+            <span class="text-gray-600 self-center text-xs">x</span>
+            <input type="number" id="customH" placeholder="H" min="1" max="2048" class="w-20 bg-surface-850 border border-gray-700 rounded px-2 py-1 text-xs text-gray-200 focus:border-brand-500 focus:outline-none">
+            <button onclick="addCustomSize()" class="px-3 py-1 bg-brand-600 hover:bg-brand-500 text-surface-900 text-xs font-semibold rounded transition shrink-0">Add</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Export Options -->
+    <section>
+      <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Export</h2>
+      <div class="space-y-2">
+        <button onclick="downloadAll()" id="btnDownloadAll" disabled class="w-full py-2.5 bg-brand-600 hover:bg-brand-500 disabled:opacity-40 disabled:cursor-not-allowed text-surface-900 font-semibold text-sm rounded-lg transition flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          Download ZIP
+        </button>
+        <button onclick="downloadICO()" id="btnDownloadICO" disabled class="w-full py-2 bg-surface-850 hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed text-gray-300 text-sm rounded-lg transition border border-gray-700">
+          Download favicon.ico
+        </button>
+      </div>
+    </section>
+  </aside>
+
+  <!-- Center: Preview Grid -->
+  <section class="flex-1 p-5 overflow-y-auto">
+    <div id="emptyState" class="flex flex-col items-center justify-center h-full text-center">
+      <svg class="w-20 h-20 text-gray-800 mb-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+      <p class="text-gray-600 text-lg font-medium">Upload an image to get started</p>
+      <p class="text-gray-700 text-sm mt-1">All icon sizes will be generated automatically</p>
+    </div>
+    <div id="previewGrid" class="hidden">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider">Generated Icons</h2>
+        <span id="iconCount" class="text-xs text-gray-600"></span>
+      </div>
+      <div id="gridContainer" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4"></div>
+    </div>
+  </section>
+
+  <!-- Right Panel: HTML Snippet -->
+  <aside class="w-full lg:w-80 xl:w-96 bg-surface-900 border-l border-gray-800 p-5 flex flex-col gap-5 overflow-y-auto shrink-0">
+    <div>
+      <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">HTML Snippet</h2>
+      <p class="text-xs text-gray-600 mb-3">Paste this into your <code class="text-brand-500">&lt;head&gt;</code> tag:</p>
+      <div class="relative">
+        <pre id="snippetBox" class="snippet-box bg-surface-950 border border-gray-800 rounded-lg p-4 text-brand-300 overflow-x-auto max-h-72 text-xs whitespace-pre-wrap">&lt;!-- Upload an image to generate snippet --&gt;</pre>
+        <button onclick="copySnippet()" class="absolute top-2 right-2 p-1.5 rounded-md bg-surface-850 hover:bg-gray-700 text-gray-500 hover:text-brand-400 transition" title="Copy">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Size Reference -->
+    <div>
+      <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Size Reference</h2>
+      <div class="space-y-2 text-xs">
+        <div class="p-3 bg-surface-850 rounded-lg">
+          <p class="text-brand-400 font-semibold mb-1">Favicon (ICO)</p>
+          <p class="text-gray-500">16x16, 32x32, 48x48</p>
+        </div>
+        <div class="p-3 bg-surface-850 rounded-lg">
+          <p class="text-brand-400 font-semibold mb-1">Apple Touch Icon</p>
+          <p class="text-gray-500">180x180 PNG</p>
+        </div>
+        <div class="p-3 bg-surface-850 rounded-lg">
+          <p class="text-brand-400 font-semibold mb-1">Android Chrome</p>
+          <p class="text-gray-500">192x192, 512x512 PNG</p>
+        </div>
+        <div class="p-3 bg-surface-850 rounded-lg">
+          <p class="text-brand-400 font-semibold mb-1">PWA Manifest</p>
+          <p class="text-gray-500">72, 96, 128, 144, 152, 192, 384, 512</p>
+        </div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<script>
+(function() {
+  'use strict';
+
+  // --- State ---
+  let sourceImage = null; // Image element
+  let sourceFileName = '';
+  let generatedBlobs = {}; // { 'favicon-16x16.png': Blob, ... }
+  let customSizes = [];
+
+  const PRESET_SIZES = [
+    // Favicon
+    { name: 'favicon-16x16',     w: 16,  h: 16,  tag: 'favicon' },
+    { name: 'favicon-32x32',     w: 32,  h: 32,  tag: 'favicon' },
+    { name: 'favicon-48x48',     w: 48,  h: 48,  tag: 'favicon' },
+    // Apple Touch
+    { name: 'apple-touch-icon',  w: 180, h: 180, tag: 'apple' },
+    // Android
+    { name: 'android-chrome-192x192', w: 192, h: 192, tag: 'android' },
+    { name: 'android-chrome-512x512', w: 512, h: 512, tag: 'android' },
+    // PWA
+    { name: 'pwa-72x72',   w: 72,  h: 72,  tag: 'pwa' },
+    { name: 'pwa-96x96',   w: 96,  h: 96,  tag: 'pwa' },
+    { name: 'pwa-128x128', w: 128, h: 128, tag: 'pwa' },
+    { name: 'pwa-144x144', w: 144, h: 144, tag: 'pwa' },
+    { name: 'pwa-152x152', w: 152, h: 152, tag: 'pwa' },
+    { name: 'pwa-192x192', w: 192, h: 192, tag: 'pwa' },
+    { name: 'pwa-384x384', w: 384, h: 384, tag: 'pwa' },
+    { name: 'pwa-512x512', w: 512, h: 512, tag: 'pwa' },
+  ];
+
+  // --- Drag & Drop ---
+  const dropZone = document.getElementById('dropZone');
+  ['dragenter','dragover'].forEach(ev => {
+    dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.add('drop-active'); });
+  });
+  ['dragleave','drop'].forEach(ev => {
+    dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.remove('drop-active'); });
+  });
+  dropZone.addEventListener('drop', e => {
+    const file = e.dataTransfer.files[0];
+    if (file) handleFile(file);
+  });
+
+  // --- File Handling ---
+  window.handleFile = function(file) {
+    if (!file) return;
+    if (!['image/png','image/jpeg','image/svg+xml'].includes(file.type)) {
+      alert('Please upload a PNG, JPG, or SVG file.');
+      return;
+    }
+    sourceFileName = file.name.replace(/\.[^.]+$/, '');
+    const reader = new FileReader();
+    reader.onload = e => {
+      const img = new Image();
+      img.onload = () => {
+        sourceImage = img;
+        showSourceInfo(file, img);
+        generateAll();
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  function showSourceInfo(file, img) {
+    document.getElementById('sourceInfo').classList.remove('hidden');
+    document.getElementById('sourceName').textContent = file.name;
+    document.getElementById('sourceDims').textContent = img.naturalWidth + ' x ' + img.naturalHeight + 'px';
+    const thumb = document.getElementById('sourceThumb');
+    thumb.width = 40; thumb.height = 40;
+    const ctx = thumb.getContext('2d');
+    ctx.clearRect(0, 0, 40, 40);
+    const s = Math.min(40 / img.naturalWidth, 40 / img.naturalHeight);
+    const w = img.naturalWidth * s, h = img.naturalHeight * s;
+    ctx.drawImage(img, (40 - w) / 2, (40 - h) / 2, w, h);
+  }
+
+  // --- Settings ---
+  window.onSettingChange = function() {
+    document.getElementById('paddingVal').textContent = document.getElementById('padding').value + '%';
+    document.getElementById('radiusVal').textContent = document.getElementById('borderRadius').value + '%';
+    if (sourceImage) generateAll();
+  };
+
+  // --- Custom Size ---
+  window.addCustomSize = function() {
+    const w = parseInt(document.getElementById('customW').value);
+    const h = parseInt(document.getElementById('customH').value);
+    if (!w || !h || w < 1 || h < 1 || w > 2048 || h > 2048) {
+      alert('Enter valid dimensions (1-2048).');
+      return;
+    }
+    const name = 'custom-' + w + 'x' + h;
+    if (customSizes.some(s => s.name === name)) return;
+    customSizes.push({ name, w, h, tag: 'custom' });
+    document.getElementById('customW').value = '';
+    document.getElementById('customH').value = '';
+    if (sourceImage) generateAll();
+  };
+
+  // --- Generate All ---
+  function getAllSizes() {
+    const seen = new Set();
+    const all = [];
+    for (const s of PRESET_SIZES) {
+      const key = s.w + 'x' + s.h;
+      if (!seen.has(key)) { seen.add(key); all.push(s); }
+    }
+    for (const s of customSizes) {
+      const key = s.w + 'x' + s.h;
+      if (!seen.has(key)) { seen.add(key); all.push(s); }
+    }
+    return all;
+  }
+
+  function generateAll() {
+    if (!sourceImage) return;
+    const sizes = getAllSizes();
+    generatedBlobs = {};
+
+    const padding = parseInt(document.getElementById('padding').value) / 100;
+    const radius = parseInt(document.getElementById('borderRadius').value) / 100;
+    const transparent = document.getElementById('bgTransparent').checked;
+    const bgColor = document.getElementById('bgColor').value;
+
+    const container = document.getElementById('gridContainer');
+    container.innerHTML = '';
+
+    sizes.forEach(size => {
+      const canvas = document.createElement('canvas');
+      canvas.width = size.w;
+      canvas.height = size.h;
+      const ctx = canvas.getContext('2d');
+
+      // Background
+      if (!transparent) {
+        ctx.fillStyle = bgColor;
+        roundRect(ctx, 0, 0, size.w, size.h, radius * Math.min(size.w, size.h) / 2);
+        ctx.fill();
+      }
+
+      // Image with padding
+      const pad = padding * Math.min(size.w, size.h);
+      const iw = size.w - pad * 2;
+      const ih = size.h - pad * 2;
+      if (iw > 0 && ih > 0) {
+        ctx.save();
+        roundRect(ctx, pad, pad, iw, ih, radius * Math.min(iw, ih) / 2);
+        ctx.clip();
+        // Fit image (cover)
+        const scale = Math.max(iw / sourceImage.naturalWidth, ih / sourceImage.naturalHeight);
+        const sw = sourceImage.naturalWidth * scale;
+        const sh = sourceImage.naturalHeight * scale;
+        ctx.drawImage(sourceImage, pad + (iw - sw) / 2, pad + (ih - sh) / 2, sw, sh);
+        ctx.restore();
+      }
+
+      canvas.toBlob(blob => {
+        if (blob) {
+          generatedBlobs[size.name + '.png'] = blob;
+          // Enable buttons after first batch
+          document.getElementById('btnDownloadAll').disabled = false;
+          document.getElementById('btnDownloadICO').disabled = false;
+        }
+      }, 'image/png');
+
+      // Build preview card
+      const card = document.createElement('div');
+      card.className = 'size-card bg-surface-850 rounded-xl p-3 flex flex-col items-center gap-2 fade-in';
+
+      const previewWrap = document.createElement('div');
+      previewWrap.className = 'checker-bg rounded-lg flex items-center justify-center p-2';
+      const previewCanvas = document.createElement('canvas');
+      const displaySize = Math.max(48, Math.min(96, size.w));
+      previewCanvas.width = displaySize;
+      previewCanvas.height = displaySize;
+      previewCanvas.className = 'rounded';
+      previewCanvas.style.imageRendering = size.w <= 48 ? 'pixelated' : 'auto';
+      const pCtx = previewCanvas.getContext('2d');
+      pCtx.imageSmoothingEnabled = size.w > 32;
+      pCtx.drawImage(canvas, 0, 0, displaySize, displaySize);
+      previewWrap.appendChild(previewCanvas);
+
+      const label = document.createElement('p');
+      label.className = 'text-xs text-gray-400 font-medium';
+      label.textContent = size.name;
+
+      const dims = document.createElement('p');
+      dims.className = 'text-xs text-gray-600';
+      dims.textContent = size.w + ' x ' + size.h;
+
+      const dlBtn = document.createElement('button');
+      dlBtn.className = 'text-xs text-brand-400 hover:text-brand-300 transition mt-auto';
+      dlBtn.textContent = 'Download';
+      dlBtn.onclick = () => downloadSingle(size.name + '.png');
+
+      card.append(previewWrap, label, dims, dlBtn);
+      container.appendChild(card);
+    });
+
+    // Show grid
+    document.getElementById('emptyState').classList.add('hidden');
+    document.getElementById('previewGrid').classList.remove('hidden');
+    document.getElementById('iconCount').textContent = sizes.length + ' icons';
+
+    updateSnippet();
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    r = Math.max(0, Math.min(r, Math.min(w, h) / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  // --- Download Single ---
+  function downloadSingle(filename) {
+    const blob = generatedBlobs[filename];
+    if (!blob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  // --- Download All as ZIP ---
+  window.downloadAll = async function() {
+    const zip = new JSZip();
+    const folder = zip.folder(sourceFileName || 'icons');
+    for (const [name, blob] of Object.entries(generatedBlobs)) {
+      folder.file(name, blob);
+    }
+    // Generate ICO separately
+    const icoBlob = await buildICO();
+    if (icoBlob) folder.file('favicon.ico', icoBlob);
+
+    const content = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(content);
+    a.download = (sourceFileName || 'icons') + '-icons.zip';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  // --- ICO Builder ---
+  async function buildICO() {
+    const icoSizes = [
+      { name: 'favicon-16x16.png', size: 16 },
+      { name: 'favicon-32x32.png', size: 32 },
+      { name: 'favicon-48x48.png', size: 48 },
+    ];
+    const entries = [];
+    for (const s of icoSizes) {
+      const blob = generatedBlobs[s.name];
+      if (blob) {
+        const buf = await blob.arrayBuffer();
+        entries.push({ size: s.size, data: new Uint8Array(buf) });
+      }
+    }
+    if (entries.length === 0) return null;
+
+    // ICO format: ICONDIR (6 bytes) + ICONDIRENTRY[] (16 each) + PNG data
+    const headerSize = 6;
+    const entrySize = 16 * entries.length;
+    let dataOffset = headerSize + entrySize;
+    const totalSize = dataOffset + entries.reduce((s, e) => s + e.data.length, 0);
+
+    const buf = new ArrayBuffer(totalSize);
+    const view = new DataView(buf);
+
+    // ICONDIR
+    view.setUint16(0, 0, true);       // Reserved
+    view.setUint16(2, 1, true);       // Type: 1 = ICO
+    view.setUint16(4, entries.length, true); // Count
+
+    entries.forEach((entry, i) => {
+      const offset = 6 + i * 16;
+      view.setUint8(offset, entry.size >= 256 ? 0 : entry.size);  // Width (0 = 256)
+      view.setUint8(offset + 1, entry.size >= 256 ? 0 : entry.size);  // Height
+      view.setUint8(offset + 2, 0);   // Color palette
+      view.setUint8(offset + 3, 0);   // Reserved
+      view.setUint16(offset + 4, 1, true);  // Color planes
+      view.setUint16(offset + 6, 32, true); // Bits per pixel
+      view.setUint32(offset + 8, entry.data.length, true); // Size of data
+      view.setUint32(offset + 12, dataOffset, true);       // Offset
+      dataOffset += entry.data.length;
+    });
+
+    // Write PNG data
+    let pos = headerSize + entrySize;
+    entries.forEach(entry => {
+      new Uint8Array(buf).set(entry.data, pos);
+      pos += entry.data.length;
+    });
+
+    return new Blob([buf], { type: 'image/x-icon' });
+  }
+
+  window.downloadICO = async function() {
+    const blob = await buildICO();
+    if (!blob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'favicon.ico';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  // --- HTML Snippet ---
+  function updateSnippet() {
+    const lines = [];
+    lines.push('<!-- Favicon -->');
+    lines.push('<link rel="icon" type="image/x-icon" href="/favicon.ico">');
+    lines.push('<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">');
+    lines.push('<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">');
+    lines.push('');
+    lines.push('<!-- Apple Touch Icon -->');
+    lines.push('<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">');
+    lines.push('');
+    lines.push('<!-- Android Chrome -->');
+    lines.push('<link rel="icon" type="image/png" sizes="192x192" href="/android-chrome-192x192.png">');
+    lines.push('<link rel="icon" type="image/png" sizes="512x512" href="/android-chrome-512x512.png">');
+    lines.push('');
+    lines.push('<!-- PWA Manifest (create manifest.json) -->');
+    lines.push('<link rel="manifest" href="/site.webmanifest">');
+    lines.push('<meta name="theme-color" content="#ffffff">');
+
+    // PWA manifest snippet
+    lines.push('');
+    lines.push('<!-- site.webmanifest -->');
+    lines.push('{');
+    lines.push('  "name": "Your App Name",');
+    lines.push('  "short_name": "App",');
+    lines.push('  "icons": [');
+    const pwaSizes = [72, 96, 128, 144, 152, 192, 384, 512];
+    pwaSizes.forEach((s, i) => {
+      const comma = i < pwaSizes.length - 1 ? ',' : '';
+      lines.push('    { "src": "/pwa-' + s + 'x' + s + '.png", "sizes": "' + s + 'x' + s + '", "type": "image/png" }' + comma);
+    });
+    lines.push('  ],');
+    lines.push('  "theme_color": "#ffffff",');
+    lines.push('  "background_color": "#ffffff",');
+    lines.push('  "display": "standalone"');
+    lines.push('}');
+
+    document.getElementById('snippetBox').textContent = lines.join('\n');
+  }
+
+  window.copySnippet = function() {
+    const text = document.getElementById('snippetBox').textContent;
+    navigator.clipboard.writeText(text).then(() => {
+      const btn = document.querySelector('#snippetBox + button');
+      btn.innerHTML = '<svg class="w-4 h-4 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>';
+      setTimeout(() => {
+        btn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>';
+      }, 1500);
+    });
+  };
+
+  // --- Reset ---
+  window.resetAll = function() {
+    sourceImage = null;
+    sourceFileName = '';
+    generatedBlobs = {};
+    customSizes = [];
+    document.getElementById('fileInput').value = '';
+    document.getElementById('sourceInfo').classList.add('hidden');
+    document.getElementById('emptyState').classList.remove('hidden');
+    document.getElementById('previewGrid').classList.add('hidden');
+    document.getElementById('gridContainer').innerHTML = '';
+    document.getElementById('btnDownloadAll').disabled = true;
+    document.getElementById('btnDownloadICO').disabled = true;
+    document.getElementById('padding').value = 0;
+    document.getElementById('borderRadius').value = 0;
+    document.getElementById('bgTransparent').checked = true;
+    document.getElementById('paddingVal').textContent = '0%';
+    document.getElementById('radiusVal').textContent = '0%';
+    document.getElementById('snippetBox').textContent = '<!-- Upload an image to generate snippet -->';
+  };
+
+})();
+</script>
+</body>
+</html>
